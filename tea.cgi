@@ -80,7 +80,11 @@ sub anatomySobaInput {
 #   print qq(<input Type="checkbox" name="showProcessTimes" Value="showProcessTimes">Show Process Times<br/>\n);
 #   print qq(<input Type="checkbox" name="convertGeneToId" Value="convertGeneToId">Convert Genes to IDs<br/>\n);	# don't need this anymore, will figure out whether it needs to convert based on whether any non-WBGene IDs are in the input
   print qq(<input type="submit" name="action" id="analyzeListButton" value="Analyze List"><br/>);
-  print qq(q value threshold : <input type="input" name="qvalueThreshold" id="qvalueThreshold" value="0.1"><br/><br/><br/>);
+  print qq(q value threshold : <input type="input" name="qvalueThreshold" id="qvalueThreshold" value="0.1"><br/><br/>);
+  print qq(Statistical test counts :<br/>);
+  print qq(<label><input type="radio" name="testUnit" value="annotations" checked> annotations (default, as published)</label><br/>);
+  print qq(<label><input type="radio" name="testUnit" value="genes"> genes (each gene counted once)</label><br/>);
+  print qq(The gene test usually reports more terms, and a list of well-studied genes can look enriched for many of them. Use it with a background file of the genes your experiment could detect.<br/><br/><br/>);
   print qq(</td><td valign="top"><p>or</p><br/>\n);
   print qq(</td><td valign="top">);
   print qq(Upload a file with gene names<br/>);
@@ -165,6 +169,13 @@ sub anatomySoba {
       return; }
   } # if ($hasBackground)
 
+  # only these two values are possible, it is used in a shell command below.  2026 12 16
+  ($var, my $testUnit) = &getHtmlVar($query, 'testUnit');
+  my $testOption = '';
+  if ($testUnit eq 'genes') { $testOption = '-t genes'; }
+    else { $testUnit = 'annotations'; }
+  print qq(Statistical test : hypergeometric, counting $testUnit.<br/><br/>\n);
+
   foreach my $datatype (@datatypes) { print qq(Click <a href="#$datatype">here</a> for $datatypeToLabel{$datatype} results.<br/>); }
   print qq(<br/><br/>);
 
@@ -237,10 +248,10 @@ sub anatomySoba {
           foreach my $gene (sort keys %background) { print BG qq($gene\n); }
           close (BG) or die "Cannot close $tempBgFile : $!";
 #           print qq(/home/raymond/local/src/git/TissueEnrichmentAnalysis/bin/tea  -d /home/raymond/local/src/git/dictionary_generator/${datatype}_dict.csv  $tempfile "$tempfile" $someVariable -q $qvalueThreshold -p -s -m $tempMeltFile -b $tempBgFile);
-          $hyperData = `/home/raymond/local/src/git/TissueEnrichmentAnalysis/bin/tea  -d /home/raymond/local/src/git/dictionary_generator/${datatype}_dict.csv  $tempfile "$tempfile" $someVariable -q $qvalueThreshold -p -s -m $tempMeltFile -b $tempBgFile`; }
+          $hyperData = `/home/raymond/local/src/git/TissueEnrichmentAnalysis/bin/tea  -d /home/raymond/local/src/git/dictionary_generator/${datatype}_dict.csv  $tempfile "$tempfile" $someVariable -q $qvalueThreshold $testOption -p -s -m $tempMeltFile -b $tempBgFile`; }
         else {
 #           print qq(/home/raymond/local/src/git/TissueEnrichmentAnalysis/bin/tea  -d /home/raymond/local/src/git/dictionary_generator/${datatype}_dict.csv  $tempfile "$tempfile" $someVariable -q $qvalueThreshold -p -s -m $tempMeltFile);
-          $hyperData = `/home/raymond/local/src/git/TissueEnrichmentAnalysis/bin/tea  -d /home/raymond/local/src/git/dictionary_generator/${datatype}_dict.csv  $tempfile "$tempfile" $someVariable -q $qvalueThreshold -p -s -m $tempMeltFile`; }
+          $hyperData = `/home/raymond/local/src/git/TissueEnrichmentAnalysis/bin/tea  -d /home/raymond/local/src/git/dictionary_generator/${datatype}_dict.csv  $tempfile "$tempfile" $someVariable -q $qvalueThreshold $testOption -p -s -m $tempMeltFile`; }
       my $teaStatus = $?;
       # results always start with a header line, without it or if the program was killed, they can't be trusted.  2026 12 16
       my $teaFailed = (($teaStatus & 127) || ($hyperData !~ m/^Term\t/)) ? 1 : 0;
@@ -286,7 +297,15 @@ sub anatomySoba {
           $outputHtml .= qq(</table>);  
           if (scalar @analyzePairs > 0) {
             my $analyzePairsData = join"\n", @analyzePairs;
-            my $objectsQvalue = join"%0D%0A", @analyzePairs;			# join with url escape linebreak
+            # web servers reject urls over about 8000 characters, so send SObA only the most significant terms that fit.  2026 12 16
+            my @graphPairs; my $urlLength = 0;
+            foreach my $pair (@analyzePairs) {
+              $urlLength += length($pair) + 8;				# a space becomes %20, and %0D%0A joins the pairs
+              last if ($urlLength > 7000);
+              push @graphPairs, $pair; }
+            if (scalar @graphPairs < scalar @analyzePairs) {
+              $outputHtml .= '<br/>The ontology graph below shows the ' . scalar(@graphPairs) . ' most significant of ' . scalar(@analyzePairs) . qq( enriched terms.<br/>\n); }
+            my $objectsQvalue = join"%0D%0A", @graphPairs;			# join with url escape linebreak
 #             $outputHtml .= qq(<iframe src="https://wobr.caltech.edu/~azurebrd/cgi-bin/soba_multi.cgi?objectsQvalue=${objectsQvalue}&filterForLcaFlag=1&filterLongestFlag=1&showControlsFlag=0&action=Analyze+Pairs" width="1270px" height="1070px"></iframe>);
             $outputHtml .= qq(<iframe src="https://wobr.caltech.edu/~azurebrd/cgi-bin/soba.cgi?wormbaseHeader=false&objectsQvalue=${objectsQvalue}&filterForLcaFlag=1&filterLongestFlag=1&showControlsFlag=0&action=Analyze+Terms" width="1270px" height="1070px"></iframe>);
 # form button to link to soba instead of embedding with iframe
