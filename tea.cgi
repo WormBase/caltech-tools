@@ -161,6 +161,8 @@ sub anatomySoba {
 #   if ($showProcessTimes) { (my $message) = &getDiffTime($startTime, $prevTime, "Loading dictionary"); print qq($message<br/>\n); }
 
   ($var, my $qvalueThreshold)          = &getHtmlVar($query, 'qvalueThreshold');
+  # must be a plain number, it is used in a shell command below.  2026 12 15
+  unless (defined $qvalueThreshold && $qvalueThreshold =~ m/\A(?:\d+\.?\d*|\.\d+)(?:[eE]-?\d+)?\z/) { $qvalueThreshold = 0.1; }
   unless ($qvalueThreshold) {   $qvalueThreshold = 0.2; }
   if ($qvalueThreshold > 0.2) { $qvalueThreshold = 0.2; }
 
