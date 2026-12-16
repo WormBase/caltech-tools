@@ -71,7 +71,8 @@ sub anatomySobaInput {
 #   print qq(Enter a gene set to find $datatypeLabel);
 #   print qq(objects that are over-represented regarding gene annotation frequency.<br/><br/>);
   print qq(<form method="post" action="tea.cgi" enctype="multipart/form-data">);
-  print qq(<input type="hidden" name="datatype" value="$datatype">);
+  my $escDatatype = &escapeHtml($datatype);
+  print qq(<input type="hidden" name="datatype" value="$escDatatype">);
   print qq(<table cellpadding="8"><tr><td>);
   print qq(Enter a list of <i>C. elegans</i> gene names in the box<br/>);
   print qq(<textarea name="genelist" placeholder="eat-4 ZK512.6 WBGene00001135" rows="20" cols="60" onkeyup="if(this.value != '') { document.getElementById('geneNamesFile').disabled = 'disabled'; document.getElementById('analyzeFileButton').disabled = 'disabled'; } else { document.getElementById('geneNamesFile').disabled = ''; document.getElementById('analyzeFileButton').disabled = ''; }"></textarea><br/>);
@@ -294,7 +295,7 @@ sub anatomySoba {
     my $countInvalidGenes = scalar @invalidGene;
     print qq(Your list has $countInvalidGenes invalid WormBase genes :<br/>\n);
     print qq(<textarea rows="6" cols="80">);
-    foreach my $gene (@invalidGene) { print qq($gene\n); } 
+    foreach my $gene (@invalidGene) { print &escapeHtml($gene) . qq(\n); } 
     print qq(</textarea><br/><br/>); }
   if (scalar(keys %nodataGene) > 0) {
     my $countNodataGenes = scalar(keys %nodataGene);
@@ -303,7 +304,7 @@ sub anatomySoba {
     foreach my $gene (sort keys %nodataGene) {
       my $names = join", ", sort keys %{ $nodataGene{$gene} };
 #       print qq($gene - $geneIdToName{$gene}\n);
-      print qq($gene - $names\n); } 
+      print &escapeHtml("$gene - $names") . qq(\n); } 
     print qq(</textarea><br/><br/>); }
   if (scalar(keys %goodGene) > 0) {
     my $countGoodGenes = scalar(keys %goodGene);
@@ -312,7 +313,7 @@ sub anatomySoba {
     foreach my $gene (sort keys %goodGene) { 
 #       print qq($gene - $geneIdToName{$gene}\n);
       my $names = join", ", sort keys %{ $goodGene{$gene} };
-      print qq($gene - $names\n); } 
+      print &escapeHtml("$gene - $names") . qq(\n); } 
     print qq(</textarea><br/><br/>); }
 #   print qq(<a href="tea.cgi?datatype=$datatype">perform another query</a><br/><br/><br/>);
   print qq(<a href="tea.cgi">perform another query</a><br/><br/><br/>);
@@ -375,6 +376,17 @@ sub getHtmlVar {
     return ($var, $$var);           
   } 
 } # sub getHtmlVar
+
+sub escapeHtml {		# use on any user input before printing it to the page.  2026 12 16
+  my $text = shift;
+  unless (defined $text) { return ''; }
+  $text =~ s/&/&amp;/g;
+  $text =~ s/</&lt;/g;
+  $text =~ s/>/&gt;/g;
+  $text =~ s/"/&quot;/g;
+  $text =~ s/'/&#39;/g;
+  return $text;
+} # sub escapeHtml
 
 sub untaint {
   my $tainted = shift;
