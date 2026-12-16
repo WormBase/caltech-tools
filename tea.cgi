@@ -93,6 +93,7 @@ sub anatomySobaInput {
 
   print qq(</td></tr><tr><td>);
   print qq(Optionally upload a file with background genes (gene names or WBGene IDs); then do 'Analyze List' or 'Analyze File'<br/>);
+  print qq(If no file is given, all genes with annotations in WormBase for that analysis are used.<br/>);
   print qq(<input type="file" name="backgroundGenesFile" id="backgroundGenesFile"/><br/><br/><br/>);
 
   print qq(</td></tr><tr><td>);
