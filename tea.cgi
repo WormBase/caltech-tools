@@ -87,7 +87,7 @@ sub anatomySobaInput {
   print qq(<input type="submit" name="action" id="analyzeFileButton" value="Analyze File"><br/>\n);
 
   print qq(</td></tr><tr><td>);
-  print qq(Optionally upload a file with background genes; then do 'Analyze List' or 'Analyze File'<br/>);
+  print qq(Optionally upload a file with background genes (gene names or WBGene IDs); then do 'Analyze List' or 'Analyze File'<br/>);
   print qq(<input type="file" name="backgroundGenesFile" id="backgroundGenesFile"/><br/><br/><br/>);
 
   print qq(</td></tr><tr><td>);
@@ -110,10 +110,9 @@ sub anatomySoba {
   $datatypeToLabel{'anatomy'}   = 'TEA';
   $datatypeToLabel{'phenotype'} = 'PEA';
   $datatypeToLabel{'go'}        = 'GEA';
-  foreach my $datatype (@datatypes) { print qq(Click <a href="#$datatype">here</a> for $datatypeToLabel{$datatype} results.<br/>); }
-  print qq(<br/><br/>);
 
   my $backgroundList = '';
+  my $hasBackground  = $query->param('backgroundGenesFile') ? 1 : 0;
   my $upload_bg_filehandle = $query->upload("backgroundGenesFile");
   while ( <$upload_bg_filehandle> ) { $backgroundList .= $_; }
 #   print qq(BGL $backgroundList BGL<br>);
@@ -125,21 +124,48 @@ sub anatomySoba {
       my $upload_filehandle = $query->upload("geneNamesFile");
       while ( <$upload_filehandle> ) { $genelist .= $_; }
     }
-  if ($genelist =~ m/,/) { $genelist =~ s/,/ /g; }
-  my (@names) = split/\s+/, $genelist;
-  my $hasNonWBGene = 0;
-  foreach (@names) { if ($_ !~ m/WBGene/i) { $hasNonWBGene++; } }
-  my $convertGeneToId = 0;
-  if ($hasNonWBGene) { $convertGeneToId++; }
+  my (@names) = &splitGeneNames($genelist);
 
-#   if ($showProcessTimes) { (my $message) = &getDiffTime($startTime, $prevTime, "Getting postgres gene name mappings"); print qq($message<br/>\n); }
-  my %geneNameToId; my %geneIdToName;
-  if ($convertGeneToId) {
-#     my ($geneNameToIdHashref, $geneIdToNameHashref) = &populateGeneNamesFromPostgres();
-    my ($geneNameToIdHashref, $geneIdToNameHashref) = &populateGeneNamesFromFlatfile();
-    %geneNameToId        = %$geneNameToIdHashref;
-    %geneIdToName        = %$geneIdToNameHashref; }
+#   my ($geneNameToIdHashref, $geneIdToNameHashref) = &populateGeneNamesFromPostgres();
+  my ($geneNameToIdHashref, $geneIdToNameHashref) = &populateGeneNamesFromFlatfile();
+  my %geneNameToId = %$geneNameToIdHashref;
 
+  my %dict;							# genes with at least one term, for each datatype
+  foreach my $datatype (@datatypes) {
+    my $dictFile = '/home/raymond/local/src/git/dictionary_generator/' . $datatype . '_dict.csv';
+    open (DICT, "<$dictFile") or die "Cannot open $dictFile : $!";
+    while (my $line = <DICT>) {
+      next unless ($line =~ m/^(WBGene\d+),/);
+      my $wbgene = $1;
+      unless ($geneNameToId{lc($wbgene)}) { $geneNameToId{lc($wbgene)} = $wbgene; }	# in case the gene name file is older than the dictionary
+      if ($line =~ m/,1(?:\.0)?\s*(?:,|$)/) { $dict{$datatype}{$wbgene}++; }
+    } # while (my $line = <DICT>)
+    close (DICT) or die "Cannot close $dictFile : $!";
+  } # foreach my $datatype (@datatypes)
+
+  my %background;
+  if ($hasBackground) {
+    my @invalidBackground;
+    foreach my $name (&splitGeneNames($backgroundList)) {
+      if ($geneNameToId{lc($name)}) { $background{$geneNameToId{lc($name)}}++; }
+        else { push @invalidBackground, $name; } }
+    my $countBackground = scalar (keys %background);
+    if ($countBackground > 0) { print qq(Your background file has $countBackground valid WormBase genes.<br/><br/>\n); }
+      else { print qq(<b>The analysis was not run : no valid WormBase genes were found in your background file.</b> It should be a plain text file of gene names or WBGene IDs.<br/><br/>\n); }
+    if (scalar @invalidBackground > 0) {
+      my $countInvalidBackground = scalar @invalidBackground;
+      print qq(Your background file has $countInvalidBackground invalid WormBase genes, which were ignored :<br/>\n);
+      print qq(<textarea rows="6" cols="80">);
+      foreach my $gene (@invalidBackground) { print &escapeHtml($gene) . qq(\n); }
+      print qq(</textarea><br/><br/>); }
+    unless ($countBackground > 0) {
+      print qq(<a href="tea.cgi">perform another query</a><br/><br/><br/>);
+      &printHtmlFooter();
+      return; }
+  } # if ($hasBackground)
+
+  foreach my $datatype (@datatypes) { print qq(Click <a href="#$datatype">here</a> for $datatypeToLabel{$datatype} results.<br/>); }
+  print qq(<br/><br/>);
 
   foreach my $datatype (@datatypes) {
     my $datatypeLabel = 'Tissue';
@@ -167,29 +193,20 @@ sub anatomySoba {
   unless ($qvalueThreshold) {   $qvalueThreshold = 0.2; }
   if ($qvalueThreshold > 0.2) { $qvalueThreshold = 0.2; }
 
-  my %dict;
-  my $dictFile = '/home/raymond/local/src/git/dictionary_generator/' . $datatype . '_dict.csv';
-  open (DICT, "<$dictFile") or die "Cannot open $dictFile : $!";
-  while (my $line = <DICT>) {
-    my (@stuff) = split/,/, $line;
-    if ($stuff[0] =~ m/WBGene/) { $dict{$stuff[0]}++; }
-  } # while (my $line = <DICT>)
-  close (DICT) or die "Cannot close $dictFile : $!";
-
 #   if ($showProcessTimes) { (my $message) = &getDiffTime($startTime, $prevTime, "Getting altId mappings"); print qq($message<br/>\n); }
 
 #   my %geneAnatomy; my %anatomyGene;
 
 #   if ($showProcessTimes) { (my $message) = &getDiffTime($startTime, $prevTime, "Processing user genes for validity"); print qq($message<br/>\n); }
-  unless ($convertGeneToId) { foreach my $name (@names) { $geneNameToId{lc($name)} = $name; $geneIdToName{$name} = $name; } }
-  my @invalidGene; my %nodataGene; my %goodGene; 
+  my @invalidGene; my %nodataGene; my %notInBackgroundGene; my %goodGene; 
   foreach my $name (@names) {
     my ($lcname) = lc($name);
     my $wbgene = '';
     if ($geneNameToId{$lcname}) {
         $wbgene = $geneNameToId{$lcname}; 
-        if ($dict{$wbgene}) { $goodGene{$wbgene}{$name}++; }
-          else { $nodataGene{$wbgene}{$name}++; } }
+        unless ($dict{$datatype}{$wbgene}) { $nodataGene{$wbgene}{$name}++; }
+          elsif ($hasBackground && !$background{$wbgene}) { $notInBackgroundGene{$wbgene}{$name}++; }
+          else { $goodGene{$wbgene}{$name}++; } }
       else { push @invalidGene, $name; }
   } # foreach my $name (@names)
 
@@ -214,15 +231,19 @@ sub anatomySoba {
       close (TMP) or die "Cannot close $tempfile : $!";
       my $someVariable = $datatype; if ($someVariable eq 'anatomy') { $someVariable = 'tissue'; }
       my $hyperData = '';
-      if ($backgroundList) {
+      if ($hasBackground) {
           open (BG, ">$tempBgFile") or die "Cannot open $tempBgFile : $!";
-          print BG $backgroundList;
+          foreach my $gene (sort keys %background) { print BG qq($gene\n); }
           close (BG) or die "Cannot close $tempBgFile : $!";
 #           print qq(/home/raymond/local/src/git/TissueEnrichmentAnalysis/bin/tea  -d /home/raymond/local/src/git/dictionary_generator/${datatype}_dict.csv  $tempfile "$tempfile" $someVariable -q $qvalueThreshold -p -s -m $tempMeltFile -b $tempBgFile);
           $hyperData = `/home/raymond/local/src/git/TissueEnrichmentAnalysis/bin/tea  -d /home/raymond/local/src/git/dictionary_generator/${datatype}_dict.csv  $tempfile "$tempfile" $someVariable -q $qvalueThreshold -p -s -m $tempMeltFile -b $tempBgFile`; }
         else {
 #           print qq(/home/raymond/local/src/git/TissueEnrichmentAnalysis/bin/tea  -d /home/raymond/local/src/git/dictionary_generator/${datatype}_dict.csv  $tempfile "$tempfile" $someVariable -q $qvalueThreshold -p -s -m $tempMeltFile);
           $hyperData = `/home/raymond/local/src/git/TissueEnrichmentAnalysis/bin/tea  -d /home/raymond/local/src/git/dictionary_generator/${datatype}_dict.csv  $tempfile "$tempfile" $someVariable -q $qvalueThreshold -p -s -m $tempMeltFile`; }
+      my $teaStatus = $?;
+      # results always start with a header line, without it or if the program was killed, they can't be trusted.  2026 12 16
+      my $teaFailed = (($teaStatus & 127) || ($hyperData !~ m/^Term\t/)) ? 1 : 0;
+      if ($teaStatus) { print STDERR "tea.cgi : bin/tea exit status $teaStatus for $tempfile\n"; }
 
 #       `rm $tempfile`;
 # print qq(HPD $hyperData HPD<br/>);
@@ -277,17 +298,20 @@ sub anatomySoba {
 #             $outputHtml .= qq(</form>); 
           } # if (scalar @analyzePairs > 0)
         } # if (scalar @hyperData > 0)
-        else { $outputHtml .= qq(No significantly enriched cell/tissue has been found.<br/>\n); }
       close (OUT) or die "Cannot close $tempOutFile : $!";
       $outputHtml .= qq(<br/><br/>Return up to 15 most significant $datatype terms.<br/>);
-      $outputHtml .= qq(<img src="$tempImageUrl"><br/>\n);
+      if ($teaStatus) { $outputHtml .= qq(The graph could not be made.<br/>\n); }
+        else {
+          $outputHtml .= qq(<img src="$tempImageUrl"><br/>\n);
+          $outputHtml .= qq(Drag graph to your desktop to save.<br/>); }
 #      $outputHtml .= qq(This bar chart automatically displays up to 15 enriched tissues sorted by q-value (lowest q-value on top) and secondarily by fold-change (higher fold change on top) in case of tied q-values. Colors are meant to improve readability and do not convey information.<br/>);
-      $outputHtml .= qq(Drag graph to your desktop to save.<br/>);
       $outputHtml .= qq(Download results table <a href="$tempOutUrl" target="_blank">here</a>.<br/>);
       $outputHtml .= qq(Download observed gene table <a href="$tempMeltUrl" target="_blank">here</a>.<br/><br/>);
-      if ($outputHtml =~ m/dataframe is empty/) { print qq(No significantly enriched terms have been found.<br/><br/>\n); }
+      if ($teaFailed) { print qq(<b>The analysis could not be completed because of an error. This does not mean that no enriched terms were found.</b><br/><br/>\n); }
+        elsif ($outputHtml =~ m/dataframe is empty/) { print qq(No significantly enriched terms have been found.<br/><br/>\n); }
         else { print $outputHtml; }
     }
+    elsif (scalar (keys %notInBackgroundGene) > 0) { print qq(The analysis was not run : none of your genes with annotated data are in your background file.<br/>\n); }
     else { print qq(There are no genes with annotated data to generate results.<br/>\n); }
   print qq(<br/>);
 #   if ($showProcessTimes) { (my $message) = &getDiffTime($startTime, $prevTime, "Displaying gene sets"); print qq($message<br/>\n); }
@@ -304,6 +328,14 @@ sub anatomySoba {
     foreach my $gene (sort keys %nodataGene) {
       my $names = join", ", sort keys %{ $nodataGene{$gene} };
 #       print qq($gene - $geneIdToName{$gene}\n);
+      print &escapeHtml("$gene - $names") . qq(\n); } 
+    print qq(</textarea><br/><br/>); }
+  if (scalar(keys %notInBackgroundGene) > 0) {
+    my $countNotInBackgroundGenes = scalar(keys %notInBackgroundGene);
+    print qq(Your list has $countNotInBackgroundGenes valid WormBase genes that are not in your background file and were not tested :<br/>\n);
+    print qq(<textarea rows="6" cols="80">);
+    foreach my $gene (sort keys %notInBackgroundGene) {
+      my $names = join", ", sort keys %{ $notInBackgroundGene{$gene} };
       print &escapeHtml("$gene - $names") . qq(\n); } 
     print qq(</textarea><br/><br/>); }
   if (scalar(keys %goodGene) > 0) {
@@ -328,6 +360,11 @@ sub anatomySoba {
 } # sub anatomySoba
 
 
+sub splitGeneNames {		# names can be separated by commas or any white space.  2026 12 16
+  my $text = shift;
+  return grep { $_ ne '' } split/[\s,]+/, $text;
+} # sub splitGeneNames
+
 sub populateGeneNamesFromFlatfile {
   my %geneNameToId; my %geneIdToName;
   my $infile = '/home/azurebrd/cron/gin_names/gin_names.txt';
@@ -339,6 +376,8 @@ sub populateGeneNamesFromFlatfile {
     my ($lcname)           = lc($name);
     $geneNameToId{$lcname} = $id; }
   close (IN) or die "Cannot close $infile : $!";
+  my @ids = values %geneNameToId;
+  foreach my $id (@ids) { unless ($geneNameToId{lc($id)}) { $geneNameToId{lc($id)} = $id; } }	# accept IDs in any letter case.  2026 12 16
   return (\%geneNameToId, \%geneIdToName);
 } # sub populateGeneNamesFromFlatfile
 
