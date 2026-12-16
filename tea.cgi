@@ -67,6 +67,7 @@ sub anatomySobaInput {
 #   print qq(<h1>$datatypeLabel Enrichment Analysis <a href="http://wiki.wormbase.org/index.php/User_Guide/TEA" target="_blank">$infogif</a></h1>);
   print qq(<h1>Enrichment Analysis <a href="http://wiki.wormbase.org/index.php/User_Guide/TEA" target="_blank">$infogif</a></h1>);
   print qq(Enter a gene set to find annotated terms that are over-represented using TEA (Tissue), PEA (Phenotype) and GEA (GO).<br/><br/>);
+  print qq(<b>December 2026:</b> The enrichment tool was updated with corrected p-values and more complete term dictionaries (WormBase release WS298). Results may differ from earlier analyses.<br/><br/>);
 
 #   print qq(Enter a gene set to find $datatypeLabel);
 #   print qq(objects that are over-represented regarding gene annotation frequency.<br/><br/>);
